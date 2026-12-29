@@ -18,6 +18,7 @@ const userOf = (req) => { try { return jwt.verify(req.cookies.session, JWT_SECRE
 app.get("/", (req, res) => userOf(req) ? res.redirect("/chat") : res.sendFile(path.join(web, "index.html")));
 app.get("/chat", (req, res) => userOf(req) ? res.sendFile(path.join(web, "chat.html")) : res.redirect("/"));
 app.get("/style.css", (req, res) => res.sendFile(path.join(web, "style.css")));
+app.get("/privacy", (req, res) => res.sendFile(path.join(web, "privacy.html")));
 app.get("/config", (req, res) => res.json({ clientId: GOOGLE_CLIENT_ID }));
 
 app.post("/auth/google", async (req, res) => {
