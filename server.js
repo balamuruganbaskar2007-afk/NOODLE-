@@ -8,7 +8,7 @@ const { GEMINI_API_KEY, GOOGLE_CLIENT_ID, JWT_SECRET, PORT = 3000,
   GEMINI_MODEL = "gemini-3.5-flash-lite" } = process.env;
 if (!GEMINI_API_KEY || !GOOGLE_CLIENT_ID || !JWT_SECRET) throw new Error("Fill all values in .env");
 
-const web = path.join(import.meta.dirname, "../frontend");
+const web = import.meta.dirname;
 const google = new OAuth2Client(GOOGLE_CLIENT_ID);
 const app = express();
 app.use(express.json({ limit: "8mb" }), cookieParser());
