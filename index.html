@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOODLE AI - Sign in</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="login">
+    <h1>NOODLE</h1>
+    <p>Your free AI friend. Sign in and ask away.</p>
+    <div id="btn"></div>
+    <p id="error" role="alert"></p>
+  </main>
+  <script src="https://accounts.google.com/gsi/client"></script>
+  <script>
+    (async () => {
+      const { clientId } = await (await fetch("/config")).json();
+      google.accounts.id.initialize({
+        client_id: clientId,
+        callback: async ({ credential }) => {
+          const r = await fetch("/auth/google", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ credential }),
+          });
+          if (r.ok) location.href = "/chat";
+          else document.getElementById("error").textContent = (await r.json()).error;
+        },
+      });
+      google.accounts.id.renderButton(document.getElementById("btn"), { theme: "outline", size: "large" });
+    })();
+  </script>
+</body>
+</html>

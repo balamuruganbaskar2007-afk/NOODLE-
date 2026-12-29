@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOODLE AI - Chat</title><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="chat">
+    <header><h1>NOODLE</h1><button id="out">Sign out</button></header>
+    <div id="log" aria-live="polite"><div class="msg">Hi! I'm NOODLE. What can I help you with?</div></div>
+    <div class="tools">
+      <label>Dance a photo <input type="file" id="photo" accept="image/*"></label>
+      <select id="lang" aria-label="Voice language"><option value="en-IN">English</option><option value="ta-IN">Tamil</option></select>
+      <label><input type="checkbox" id="speak"> Read replies aloud</label>
+    </div>
+    <form id="form">
+      <label title="Attach a file" style="align-self:center;cursor:pointer;font-size:1.6rem">📎<input type="file" id="file" accept="image/*,.pdf,.txt" hidden></label>
+      <button type="button" id="mic">Talk</button>
+      <input id="text" placeholder="Ask anything" maxlength="4000" autocomplete="off" required>
+      <button id="send">Send</button>
+      <button type="button" id="img">Image</button>
+    </form>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const history = [];
+    function add(text, who) {
+      const d = document.createElement("div");
+      d.className = "msg " + who;
+      d.textContent = text;
+      $("log").append(d);
+      d.scrollIntoView();
+      return d;
+    }
+    $("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const text = $("text").value.trim();
+      if (!text) return;
+            const f = $("file").files[0];
+      if (f && f.size > 5e6) return alert("Choose a file under 5 MB.");
+            const picture = /\b(image|picture|photo|pic|drawing|padam)s?\b/i;
+      const ask = /\b(give|show|create|generate|make|send|need|want|kudu|venum|tharu|podu|kaatu)\b/i;
+            if (!f && (/^draw\b/i.test(text) || (picture.test(text) && ask.test(text)))) {
+        if (!$("img").disabled) $("img").onclick();
+        return;
+      }
+      $("text").value = "";
+      $("send").disabled = true;
+      add(text, "user");
+      const bubble = add("Thinking...", "model");
+            const file = f && {
+        type: f.type || "text/plain",
+        data: await new Promise((done) => {
+          const reader = new FileReader();
+          reader.onload = () => done(reader.result.split(",")[1]);
+          reader.readAsDataURL(f);
+        }),
+      };
+      $("file").value = "";
+      const next = [...history, { role: "user", text }];
+      try {
+        const r = await fetch("/api/chat", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ history: next, file })
+        });
+        if (r.status === 401) return (location.href = "/");
+        if (!r.ok) bubble.textContent = (await r.json()).error;
+        else {
+          const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+          let reply = "";
+          for (let c = await reader.read(); !c.done; c = await reader.read()) {
+            bubble.textContent = reply += c.value;
+            bubble.scrollIntoView(false);
+          }
+          if (!reply) bubble.textContent = "No reply. Try asking another way.";
+          else {
+            history.push(next.at(-1), { role: "model", text: reply });
+            if ($("speak").checked) {
+              const u = new SpeechSynthesisUtterance(reply);
+              u.lang = $("lang").value;
+              speechSynthesis.speak(u);
+            }
+          }
+        }
+      } catch {
+        bubble.textContent = "Cannot reach the server. Try again.";
+      }
+      $("send").disabled = false;
+    };
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    $("mic").hidden = !Speech;
+    $("mic").onclick = () => {
+      const rec = new Speech();
+      rec.lang = $("lang").value;
+      rec.onresult = (e) => { $("text").value = e.results[0][0].transcript; $("form").requestSubmit($("send")); };
+      rec.onend = () => ($("mic").textContent = "Talk");
+      $("mic").textContent = "Listening";
+      rec.start();
+    };
+    $("img").onclick = async () => {
+      const prompt = $("text").value.trim();
+      if (!prompt) return $("text").focus();
+      $("text").value = "";
+      $("img").disabled = true;
+      add(prompt, "user");
+      const bubble = add("Drawing...", "model");
+      try {
+        const r = await fetch("/api/image", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt }),
+        });
+        const data = await r.json();
+        if (!data.image) bubble.textContent = data.error;
+        else {
+          const pic = new Image();
+          pic.src = data.image;
+          pic.alt = prompt;
+          await pic.decode();
+          const clip = document.createElement("button");
+          clip.textContent = "Make 5-second video";
+          clip.onclick = () => makeClip(pic, clip);
+          bubble.replaceChildren(pic, clip);
+          bubble.scrollIntoView();
+        }
+      } catch { bubble.textContent = "Cannot reach the server. Try again."; }
+      $("img").disabled = false;
+    };
+    // Zoom effect recorded in the browser (not AI video)
+    function makeClip(pic, button) {
+      button.disabled = true;
+      const c = document.createElement("canvas");
+      c.width = c.height = 720;
+      const ctx = c.getContext("2d");
+      const rec = new MediaRecorder(c.captureStream(30));
+      const parts = [];
+      rec.ondataavailable = (e) => parts.push(e.data);
+      rec.onstop = () => {
+        const v = document.createElement("video");
+        v.src = URL.createObjectURL(new Blob(parts, { type: rec.mimeType }));
+        v.controls = true;
+        button.replaceWith(v);
+      };
+      const start = performance.now();
+      const draw = (now) => {
+        const t = Math.min((now - start) / 5000, 1);
+        const size = 720 * (1 + 0.25 * t);
+        ctx.drawImage(pic, (720 - size) / 2, (720 - size) / 2, size, size);
+        t < 1 ? requestAnimationFrame(draw) : rec.stop();
+      };
+      rec.start();
+      requestAnimationFrame(draw);
+    }
+        $("photo").onchange = async () => {
+      const file = $("photo").files[0];
+      if (!file) return;
+      const pic = new Image();
+      pic.src = URL.createObjectURL(file);
+      await pic.decode();
+      const c = document.createElement("canvas");
+      c.width = c.height = 480;
+      c.style.maxWidth = "100%";
+      const bubble = add("", "model");
+      bubble.append(c);
+      const ctx = c.getContext("2d");
+      const rec = new MediaRecorder(c.captureStream(30));
+      const parts = [];
+      rec.ondataavailable = (e) => parts.push(e.data);
+      rec.onstop = () => {
+        const v = document.createElement("video");
+        v.src = URL.createObjectURL(new Blob(parts, { type: rec.mimeType }));
+        v.controls = v.loop = true;
+        bubble.replaceChildren(v);
+      };
+      const scale = 340 / Math.max(pic.width, pic.height);
+      const w = pic.width * scale, h = pic.height * scale;
+      const start = performance.now();
+      const draw = (now) => {
+        const t = (now - start) / 1000;
+        const beat = Math.abs(Math.sin(t * Math.PI * 2));
+        ctx.fillStyle = `hsl(${t * 90}, 80%, 70%)`;
+        ctx.fillRect(0, 0, 480, 480);
+        ctx.save();
+        ctx.translate(240 + Math.sin(t * Math.PI) * 50, 440 - beat * 40);
+        ctx.rotate(Math.sin(t * Math.PI * 2) * 0.2);
+        ctx.scale(1 + (1 - beat) * 0.08, 1 - (1 - beat) * 0.08);
+        ctx.drawImage(pic, -w / 2, -h, w, h);
+        ctx.restore();
+        t < 6 ? requestAnimationFrame(draw) : rec.stop();
+      };
+      rec.start();
+      requestAnimationFrame(draw);
+      $("photo").value = "";
+    };
+        $("file").onchange = () => ($("text").placeholder = $("file").files[0]?.name || "Ask anything");
+    $("out").onclick = async () => { await fetch("/logout", { method: "POST" }); location.href = "/"; };
+  </script>
+</body>
+</html>
